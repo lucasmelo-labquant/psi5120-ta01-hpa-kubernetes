@@ -1,0 +1,69 @@
+# O Deployment mantém os Pods do servidor web usado no teste de HPA.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: php-apache
+  namespace: psi5120-ta1
+  labels:
+    app.kubernetes.io/name: php-apache
+    app.kubernetes.io/part-of: psi5120-ta1
+spec:
+  # O HPA administrará este valor durante o experimento.
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: php-apache
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: php-apache
+        app.kubernetes.io/part-of: psi5120-ta1
+    spec:
+      containers:
+        - name: php-apache
+          # Imagem oficial do walkthrough de HPA do Kubernetes.
+          image: registry.k8s.io/hpa-example:latest
+          ports:
+            - name: http
+              containerPort: 80
+              protocol: TCP
+          resources:
+            # O HPA calcula utilização de CPU em relação ao request de 200m.
+            requests:
+              cpu: 200m
+              memory: 32Mi
+            # O limite evita que uma réplica monopolize a CPU do node.
+            limits:
+              cpu: 500m
+              memory: 128Mi
+          readinessProbe:
+            httpGet:
+              path: /
+              port: http
+            initialDelaySeconds: 2
+            periodSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 10
+---
+# O Service fornece um endereço interno estável para os Pods e para a carga.
+apiVersion: v1
+kind: Service
+metadata:
+  name: php-apache
+  namespace: psi5120-ta1
+  labels:
+    app.kubernetes.io/name: php-apache
+    app.kubernetes.io/part-of: psi5120-ta1
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: php-apache
+  ports:
+    - name: http
+      protocol: TCP
+      port: 80
+      targetPort: http

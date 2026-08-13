@@ -1,0 +1,8 @@
+# Cria um escopo exclusivo para todos os objetos do experimento.
+# A exclusão deste namespace remove a aplicação, o HPA e o gerador de carga.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: psi5120-ta1
+  labels:
+    app.kubernetes.io/part-of: psi5120-ta1

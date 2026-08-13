@@ -1,0 +1,300 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[provide=*]{babel}
+\babelprovide[import, main]{portuguese}
+\usepackage[a4paper,margin=2.2cm]{geometry}
+\usepackage{booktabs}
+\usepackage{enumitem}
+\usepackage{hyperref}
+\usepackage{xcolor}
+\usepackage{listings}
+
+\hypersetup{colorlinks=true,linkcolor=black,urlcolor=blue}
+\setlength{\parindent}{1.2em}
+\setlength{\parskip}{0.35em}
+\newcommand{\cmd}[1]{\texttt{\detokenize{#1}}}
+\lstset{
+  basicstyle=\ttfamily\small,
+  columns=fullflexible,
+  frame=single,
+  breaklines=true,
+  keepspaces=true,
+  backgroundcolor=\color{gray!8}
+}
+
+\title{PSI5120 - Trabalho Avaliativo 1\\
+Roteiro de implantação e testes do HPA}
+\author{Lucas Melo Rocha\\NUSP 13680400}
+\date{2026}
+
+\begin{document}
+\maketitle
+
+\section{Objetivo e escopo}
+
+Este roteiro descreve a implantação e o teste da mesma aplicação web em dois
+clusters Kubernetes: Minikube local e Amazon EKS. Em ambos os ambientes, o
+Horizontal Pod Autoscaler (HPA) observa métricas de CPU e altera o número de
+réplicas de um Deployment entre uma e cinco.
+
+O projeto usa a imagem \cmd{registry.k8s.io/hpa-example}, o namespace
+\cmd{psi5120-ta1}, um Service \cmd{ClusterIP}, o Metrics Server e um Pod
+BusyBox para gerar carga. O experimento mede o tempo até a primeira escala, o
+pico de réplicas e o tempo de retorno a uma réplica após o fim da carga.
+
+\section{Organização do projeto}
+
+Todos os caminhos são relativos à pasta \cmd{TA01}. A pasta pode ser copiada
+para outro repositório sem depender das atividades A01--A05.
+
+\begin{lstlisting}
+TA01/
+  manifests/  scripts/  eks/  evidencias/
+  artigo/     roteiro/   PLANO_TA01.md
+\end{lstlisting}
+
+Os manifestos possuem comentários explicando os objetos e campos relevantes.
+Os scripts resolvem a raiz do projeto pelo próprio caminho, evitando dependência
+do diretório em que o comando foi iniciado.
+
+\section{Parâmetros comuns}
+
+\begin{center}
+\begin{tabular}{ll}
+\toprule
+Parâmetro & Valor \\
+\midrule
+Deployment e Service & \cmd{php-apache} \\
+Namespace & \cmd{psi5120-ta1} \\
+CPU solicitada & 200m por Pod \\
+Limite de CPU & 500m por Pod \\
+Meta do HPA & 50\% da CPU solicitada \\
+Réplicas & mínimo 1 e máximo 5 \\
+Intervalo de coleta & 10 segundos \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\section{Implantação A: Minikube}
+
+\subsection{Pré-requisitos}
+
+O ambiente esperado é Ubuntu/WSL2 com Docker Desktop aberto e integração WSL
+habilitada. Docker, \cmd{kubectl}, Minikube e \cmd{curl} devem estar
+disponíveis. Recomenda-se pelo menos duas CPUs lógicas e 3 GiB de memória para
+o perfil Minikube.
+
+No terminal Ubuntu, copie a pasta \cmd{TA01} para o filesystem Linux se ela
+ainda estiver sob \cmd{/mnt/c}. Substitua o caminho de origem pelo local real
+da cópia de trabalho. Por exemplo:
+
+\begin{lstlisting}
+mkdir -p ~/psi5120
+cp -a /mnt/c/caminho/do/repositorio/TA01 ~/psi5120/
+cd ~/psi5120/TA01
+chmod +x scripts/*.sh
+\end{lstlisting}
+
+Valide o ambiente:
+
+\begin{lstlisting}
+scripts/00-preflight-local.sh
+\end{lstlisting}
+
+Critério de sucesso: Docker Client e Server aparecem, as ferramentas mostram
+suas versões e o script termina com \cmd{Preflight concluído}.
+
+\subsection{Criação e estado inicial}
+
+Execute:
+
+\begin{lstlisting}
+scripts/01-executar-minikube.sh
+\end{lstlisting}
+
+O script cria o perfil \cmd{psi5120-ta1}, seleciona o contexto de mesmo nome,
+habilita Metrics Server e aplica os manifestos 00, 01 e 02. O manifesto do
+gerador de carga não é aplicado nesta etapa.
+
+Critérios de sucesso:
+
+\begin{itemize}[leftmargin=*]
+\item o node aparece como \cmd{Ready};
+\item o Deployment mostra uma réplica disponível;
+\item o HPA mostra a métrica atual, sem \cmd{<unknown>};
+\item \cmd{kubectl top nodes} e \cmd{kubectl top pods} retornam valores;
+\item a saída fica em \cmd{evidencias/minikube/01_estado_inicial.txt}.
+\end{itemize}
+
+Teste funcional opcional antes da carga:
+
+\begin{lstlisting}
+kubectl port-forward -n psi5120-ta1 service/php-apache 8080:80
+\end{lstlisting}
+
+Em outro terminal:
+
+\begin{lstlisting}
+curl http://127.0.0.1:8080
+\end{lstlisting}
+
+Uma resposta contendo \cmd{OK!} comprova que o caminho HTTP testado funciona.
+O \cmd{port-forward} deve ser encerrado com Ctrl+C.
+
+\subsection{Carga, expansão e redução}
+
+Execute:
+
+\begin{lstlisting}
+scripts/02-coletar-experimento.sh
+\end{lstlisting}
+
+O script registra o estado inicial, cria o Pod \cmd{load-generator}, coleta o
+HPA a cada dez segundos, espera até cinco minutos pela expansão e remove a
+carga. Depois, acompanha por até oito minutos o retorno a uma réplica.
+
+Arquivos principais produzidos:
+
+\begin{itemize}[leftmargin=*]
+\item \cmd{monitoramento.tsv}: série temporal completa;
+\item \cmd{resumo_tempos.txt}: primeira escala, pico e redução;
+\item \cmd{02_durante_carga.txt}: HPA, Pods e CPU durante a carga;
+\item \cmd{03_apos_carga.txt}: estado observado após a carga;
+\item \cmd{04_hpa_eventos.txt}: descrição do HPA e eventos.
+\end{itemize}
+
+Critério de sucesso: o HPA cria mais de uma réplica durante a carga e retorna
+a uma réplica após o período de estabilização. O comportamento de redução é
+mais lento por projeto do controlador e não indica falha.
+
+\subsection{Limpeza local}
+
+Depois de guardar as evidências:
+
+\begin{lstlisting}
+scripts/03-limpar-minikube.sh
+minikube profile list
+\end{lstlisting}
+
+O perfil \cmd{psi5120-ta1} não deve aparecer. Os arquivos locais permanecem.
+
+\section{Implantação B: Amazon EKS}
+
+\subsection{Instalação das ferramentas}
+
+O instalador não solicita nem armazena credenciais:
+
+\begin{lstlisting}
+scripts/10-instalar-ferramentas-aws.sh
+export PATH="$HOME/.local/bin:$PATH"
+aws --version
+eksctl version
+\end{lstlisting}
+
+As credenciais devem ser configuradas localmente conforme o método adotado
+pela conta. Tokens, chaves e senhas não podem ser incluídos no repositório ou
+nas capturas.
+
+\subsection{Validação somente leitura}
+
+Antes de criar recursos:
+
+\begin{lstlisting}
+scripts/11-validar-aws.sh
+\end{lstlisting}
+
+Confirme a conta retornada por \cmd{aws sts get-caller-identity}, a região
+\cmd{us-east-1} e a ausência de recursos antigos com a tag do projeto.
+
+\subsection{Criação com autorização de custos}
+
+O arquivo \cmd{eks/cluster.yaml} declara um cluster com um node gerenciado
+\cmd{c7i-flex.large}, elegível à oferta estudantil, volume gp3 de 20 GiB,
+subnet pública, SSH desabilitado e sem NAT Gateway. Revise o arquivo e a
+estimativa de custo antes de prosseguir.
+
+O script bloqueia a criação sem confirmação explícita:
+
+\begin{lstlisting}
+ALLOW_AWS_CHARGES=YES scripts/12-criar-eks.sh
+\end{lstlisting}
+
+Critérios de sucesso:
+
+\begin{itemize}[leftmargin=*]
+\item as stacks do eksctl terminam sem erro;
+\item o contexto contém \cmd{cluster/psi5120-ta1-eks};
+\item o worker aparece como \cmd{Ready}.
+\end{itemize}
+
+\subsection{Aplicação, Metrics Server e estado inicial}
+
+Execute:
+
+\begin{lstlisting}
+scripts/13-executar-eks.sh
+\end{lstlisting}
+
+O script instala o Metrics Server pelo manifesto oficial, aplica os mesmos
+objetos do experimento local e salva o estado inicial em
+\cmd{evidencias/eks/01_estado_inicial.txt}.
+
+\subsection{Teste de HPA no EKS}
+
+Execute:
+
+\begin{lstlisting}
+scripts/14-coletar-eks.sh
+\end{lstlisting}
+
+O script reutiliza a coleta local e muda apenas o contexto e a pasta de saída.
+Isso mantém os intervalos, a carga e os critérios comparáveis.
+
+\subsection{Limpeza obrigatória}
+
+Logo após guardar as evidências:
+
+\begin{lstlisting}
+scripts/15-limpar-eks.sh
+\end{lstlisting}
+
+O comando usa \cmd{eksctl delete cluster --wait} e depois executa uma auditoria
+de clusters, EC2, EBS, NAT Gateways, Load Balancers e CloudFormation. A
+auditoria pode ser repetida:
+
+\begin{lstlisting}
+scripts/16-auditar-limpeza-aws.sh
+\end{lstlisting}
+
+Também devem ser conferidos no console AWS o EKS, EC2, VPC, CloudFormation e
+Billing. A ausência do cluster não prova sozinha que todos os recursos foram
+removidos.
+
+\section{Capturas mínimas}
+
+Para cada implantação, guardar telas legíveis do estado inicial, durante a
+carga e após a redução. Cada tela deve mostrar o contexto, timestamp, HPA e
+Pods. No EKS, guardar também uma tela do cluster ativo e outra da limpeza. Não
+mostrar credenciais, tokens ou chaves.
+
+\section{Interpretação dos resultados}
+
+O HPA calcula a utilização de CPU em relação ao \emph{request}, não ao limite.
+Uma média acima de 50\% leva o controlador a aumentar o número desejado de
+réplicas. Após o fim da carga, o retorno é deliberadamente estabilizado para
+evitar oscilações. O HPA aumenta Pods, mas não cria capacidade de node; por
+isso, este experimento mantém capacidade suficiente em um único worker e não
+avalia Cluster Autoscaler.
+
+\section{Referências}
+
+\begin{itemize}[leftmargin=*]
+\item Kubernetes Documentation. \emph{HorizontalPodAutoscaler Walkthrough}.
+\item Amazon EKS User Guide. \emph{Scale pod deployments with Horizontal Pod
+Autoscaler}.
+\item Amazon EKS User Guide. \emph{View resource usage with the Kubernetes
+Metrics Server}.
+\end{itemize}
+
+\end{document}

@@ -1,0 +1,23 @@
+# O HPA ajusta a quantidade de Pods para aproximar a CPU média de 50%.
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: php-apache
+  namespace: psi5120-ta1
+  labels:
+    app.kubernetes.io/name: php-apache
+    app.kubernetes.io/part-of: psi5120-ta1
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: php-apache
+  minReplicas: 1
+  maxReplicas: 5
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: 50

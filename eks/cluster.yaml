@@ -1,0 +1,33 @@
+# Configuração econômica do cluster gerenciado usado no Trabalho Avaliativo 1.
+apiVersion: eksctl.io/v1alpha5
+kind: ClusterConfig
+
+metadata:
+  name: psi5120-ta1-eks
+  region: us-east-1
+
+# O eksctl cria uma VPC dedicada. O NAT fica desabilitado porque o node será
+# público e poderá obter imagens sem pagar a tarifa horária de NAT Gateway.
+vpc:
+  nat:
+    gateway: Disable
+
+managedNodeGroups:
+  - name: workers
+    # A conta estudantil permite somente tipos marcados como Free Tier.
+    # Este tipo oferece 2 vCPUs e 4 GiB, suficientes para o experimento.
+    instanceType: c7i-flex.large
+    minSize: 1
+    desiredCapacity: 1
+    maxSize: 1
+    volumeSize: 20
+    volumeType: gp3
+    privateNetworking: false
+    # SSH não é necessário; a administração será feita pela API Kubernetes.
+    ssh:
+      allow: false
+    labels:
+      workload: psi5120-ta1
+    tags:
+      Project: PSI5120-TA01
+      Student: Lucas-Melo-Rocha
